@@ -8,6 +8,11 @@ on:
         required: false
         default: '24'
         type: string
+      check-lastmod:
+        description: 'Fail when meta.lastmod of a song or page is not up to date (songbook-lastmod --check)'
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -19,6 +24,9 @@ jobs:
     
     steps:
     - uses: actions/checkout@v5
+      with:
+        # songbook-lastmod reads dates from the full git history
+        fetch-depth: 0
     - uses: actions/setup-node@v5
       with:
         node-version: ${{ inputs.node-version }}
@@ -56,6 +64,14 @@ jobs:
         pnpm run test:authors 2>&1 | tee test-authors-output.txt
       continue-on-error: true
       
+    - name: Check last modified dates
+      id: lastmod
+      if: inputs.check-lastmod
+      run: |
+        set -o pipefail
+        pnpm exec songbook-lastmod --check 2>&1 | tee lastmod-output.txt
+      continue-on-error: true
+
     - name: Comment validation errors on PR
       if: steps.test.outcome == 'failure' && github.event_name == 'pull_request'
       uses: actions/github-script@v8
@@ -84,5 +100,19 @@ jobs:
             body: `## ❌ Authors List Changed\n\n\`\`\`diff\n${output}\n\`\`\`\n\nUpdate the baseline: \`npm run update-authors\``
           });
       
-    - if: steps.test.outcome == 'failure' || steps.test-authors.outcome == 'failure'
+    - name: Comment outdated dates on PR
+      if: steps.lastmod.outcome == 'failure' && github.event_name == 'pull_request'
+      uses: actions/github-script@v8
+      with:
+        script: |
+          const fs = require('fs');
+          const output = fs.readFileSync('lastmod-output.txt', 'utf8');
+          github.rest.issues.createComment({
+            issue_number: context.issue.number,
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            body: `## ❌ Last Modified Dates Outdated\n\n\`\`\`\n${output}\n\`\`\`\n\nUpdate \`meta.lastmod\`: \`npm run lastmod\`, then \`npm run build\` and commit.`
+          });
+
+    - if: steps.test.outcome == 'failure' || steps.test-authors.outcome == 'failure' || steps.lastmod.outcome == 'failure'
       run: exit 1

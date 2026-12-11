@@ -29,6 +29,7 @@ Songs are validated against a JSON Schema that ensures structural correctness.
 - `translation` (string) - `"no"` or `"auto"`
 - `translator` (string | array of strings) - Translator(s)
 - `version` (string) - Document version
+- `lastmod` (string) - Date of the last content change, `YYYY-MM-DD`. Used as `lastmod` in the sitemap
 - `styles` (object) - Optional styling options, see below
 
 ### Styles Object
@@ -203,6 +204,7 @@ Located in `test-fixtures/`:
 5. `invalid-page-type.json` - Wrong type for page
 6. `additional-properties.json` - Unexpected properties
 7. `malformed-json.json` - Invalid JSON syntax
+8. `invalid-lastmod-format.json` - `meta.lastmod` is not `YYYY-MM-DD`
 
 ### Running Tests
 

@@ -2,7 +2,8 @@
   "meta": {
     "page": 7,
     "title": "Introduction",
-    "first_line": "Glories to the spiritual master"
+    "first_line": "Glories to the spiritual master",
+    "lastmod": "2026-11-18"
   },
   "body": "# Introduction\n\nThis is an arbitrary markdown page.\n\n- bullet one\n- bullet two\n\nSome closing paragraph."
 }
