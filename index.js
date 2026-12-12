@@ -16,6 +16,7 @@ const {
     formatValidationResults 
 } = require('./lib/validate');
 const { listAuthors } = require('./lib/list-authors');
+const { lastmod } = require('./lib/lastmod');
 
 module.exports = {
     build,
@@ -34,5 +35,6 @@ module.exports = {
     validatePageFile,
     validateDirectory,
     formatValidationResults,
-    listAuthors
+    listAuthors,
+    lastmod
 };

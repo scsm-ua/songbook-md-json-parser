@@ -20,6 +20,12 @@ const MetaSchema = {
   first_line: {
     description: 'First line of the page (used for the index)',
     type: String
+  },
+  lastmod: {
+    description: 'Date of the last content change (YYYY-MM-DD), used as lastmod in sitemap',
+    type: String,
+    pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+    examples: ['2026-11-18']
   }
 };
 

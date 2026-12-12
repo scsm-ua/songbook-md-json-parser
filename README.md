@@ -51,13 +51,71 @@ on: [push, pull_request]
 jobs:
   validate:
     uses: scsm-ua/songbook-md-json-parser/.github/workflows/songbook-validate.yml@main
+
+    permissions:
+      contents: read
+      pull-requests: write
 ```
+
+The `permissions` block is needed: the reusable workflow sets none and uses the ones given here.
+`pull-requests: write` lets it comment on the pull request.
 
 This workflow automatically:
 - ✅ Builds the songbook
 - ✅ Validates JSON files
 - ✅ Tests authors list (if `authors.log` exists)
+- ✅ Checks that `meta.lastmod` of every song and page is up to date (`songbook-lastmod --check`)
 - ✅ Comments on PR if validation fails
+
+To turn the date check off:
+
+```yaml
+jobs:
+  validate:
+    uses: scsm-ua/songbook-md-json-parser/.github/workflows/songbook-validate.yml@main
+    with:
+      check-lastmod: false
+```
+
+### Commit the build to the pull request
+
+With `commit-build: true` the workflow commits the rebuilt `json/` to the pull request branch, so the
+author does not have to run `npm run build`. It is off by default and needs `contents: write`:
+
+```yaml
+name: Validate Songbook
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    uses: scsm-ua/songbook-md-json-parser/.github/workflows/songbook-validate.yml@main
+    with:
+      commit-build: true
+
+    permissions:
+      contents: write
+      pull-requests: write
+```
+
+- The commit is made only on a pull request from a branch of the same repo, not from a fork and not on
+  a push to `main`.
+- It is made only if validation passed and `json/` differs. It contains `json/` only, its message is
+  `build`, its author is `github-actions[bot]`.
+- After the bot commit, run `git pull` before your next push.
+- The `concurrency` block cancels the older run when two pushes come in a row, so it does not try to
+  push to a branch that has moved.
+- GitHub starts no workflow run for the bot commit, so the last commit of the pull request has no
+  check. If the branch rules of `main` require a status check, close and reopen the pull request, or
+  push one more commit, to get a run on it. "Re-run" in the Actions tab does not help: its check is
+  reported on the old commit.
 
 ## Authors List Testing
 
@@ -99,6 +157,46 @@ After installing this package, you can use:
 - `songbook-list-authors` - Display all unique authors
 - `songbook-test-authors` - Test authors against `authors.log`
 
+### Last Modified Date Commands
+- `songbook-lastmod` - Set `meta.lastmod` in songs and pages from git history (interactive)
+- `songbook-lastmod --check` - Report files whose `meta.lastmod` needs attention, exit code 1 if any
+- `songbook-lastmod --file songs/x.md` - Only one file
+
+## Last Modified Date
+
+`meta.lastmod` is the day the text of a song or page last changed (`YYYY-MM-DD`). The site uses it as
+`lastmod` in `sitemap.xml`. `songbook-lastmod` fills it from git history. Run it in the songbook root,
+with all changes committed:
+
+```bash
+songbook-lastmod
+npm run build
+```
+
+Only changes to the body count. Commits that changed only meta, whitespace or the file name are passed
+over automatically. For every other commit the tool shows the diff of the file and asks:
+
+- `c` - content change: the commit date becomes `meta.lastmod`
+- `s` - refactor: skip this commit for this file and look at the previous one
+- `a` - same answer for the remaining files of this commit (offered after 3 equal answers)
+- `v` - whole file diff in the pager
+- `q` - quit; answers given so far are kept
+
+Skipped commits are stored in `lastmod-skips.json`, per commit and file. Commit this file together with
+the markdown and the rebuilt `json/`. On the next run only files with new commits are asked about.
+
+The run needs full git history (not a shallow clone).
+
+After editing a song, run `songbook-lastmod` and commit the new date in the same pull request,
+otherwise the GitHub workflow fails on `songbook-lastmod --check`.
+
+Which day is used:
+
+- The commit date, in the time zone stored in the commit. The result is the same on any machine.
+- If the commit that changed the text also moved `meta.lastmod` forward, that date is kept. This is what
+  happens after a squash or rebase merge: GitHub creates a new commit dated on the merge day, while the
+  date in the file was written on the branch. The date may be at most one day later than the commit.
+
 ## Project Structure
 
 ```
@@ -111,6 +209,7 @@ your-songbook/
 │       ├── song1.json
 │       └── song2.json
 ├── authors.log        # Authors baseline (for testing)
+├── lastmod-skips.json # Commits ignored by songbook-lastmod
 ├── CONTENTS.md        # Songbook table of contents
 ├── INDEX.md           # Song aliases and IDs
 └── package.json
@@ -150,6 +249,7 @@ if (results.invalidFiles.length > 0) {
 - `validateSongFile(path)` - Validate song file
 - `validateDirectory(path, options)` - Validate all files
 - `listAuthors(options)` - Get unique authors list
+- `lastmod(options)` - Update `meta.lastmod` from git history (async)
 
 ## Song Markdown Format
 

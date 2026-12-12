@@ -94,6 +94,11 @@ function convertObjectSchema(schema) {
       Object.assign(propSchema, typeResult);
     }
 
+    // Add pattern for strings
+    if (fieldDef.pattern && propSchema.type === 'string') {
+      propSchema.pattern = fieldDef.pattern;
+    }
+
     // Add minItems for arrays
     // Use !== undefined to handle zero (0 is falsy but valid)
     if (fieldDef.minItems !== undefined) {

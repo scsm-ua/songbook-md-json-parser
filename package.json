@@ -11,7 +11,8 @@
     "songbook-parse-index": "./parse-index.js",
     "songbook-validate": "./validate.js",
     "songbook-list-authors": "./list-authors.js",
-    "songbook-test-authors": "./test-authors.sh"
+    "songbook-test-authors": "./test-authors.sh",
+    "songbook-lastmod": "./lastmod.js"
   },
   "exports": {
     ".": {
@@ -25,7 +26,7 @@
     "validate:songs:invalid": "node validate.js ./test-fixtures/invalid-songs --type song",
     "validate:pages": "node validate.js ./test-fixtures/valid-pages --type page",
     "validate:pages:invalid": "node validate.js ./test-fixtures/invalid-pages --type page",
-    "test": "node test-exit-codes.js"
+    "test": "node test-exit-codes.js && node test-lastmod.js"
   },
   "keywords": [
     "songbook",
