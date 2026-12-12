@@ -51,7 +51,14 @@ on: [push, pull_request]
 jobs:
   validate:
     uses: scsm-ua/songbook-md-json-parser/.github/workflows/songbook-validate.yml@main
+
+    permissions:
+      contents: read
+      pull-requests: write
 ```
+
+The `permissions` block is needed: the reusable workflow sets none and uses the ones given here.
+`pull-requests: write` lets it comment on the pull request.
 
 This workflow automatically:
 - ✅ Builds the songbook
@@ -69,6 +76,46 @@ jobs:
     with:
       check-lastmod: false
 ```
+
+### Commit the build to the pull request
+
+With `commit-build: true` the workflow commits the rebuilt `json/` to the pull request branch, so the
+author does not have to run `npm run build`. It is off by default and needs `contents: write`:
+
+```yaml
+name: Validate Songbook
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    uses: scsm-ua/songbook-md-json-parser/.github/workflows/songbook-validate.yml@main
+    with:
+      commit-build: true
+
+    permissions:
+      contents: write
+      pull-requests: write
+```
+
+- The commit is made only on a pull request from a branch of the same repo, not from a fork and not on
+  a push to `main`.
+- It is made only if validation passed and `json/` differs. It contains `json/` only, its message is
+  `build`, its author is `github-actions[bot]`.
+- After the bot commit, run `git pull` before your next push.
+- The `concurrency` block cancels the older run when two pushes come in a row, so it does not try to
+  push to a branch that has moved.
+- GitHub starts no workflow run for the bot commit, so the last commit of the pull request has no
+  check. If the branch rules of `main` require a status check, close and reopen the pull request, or
+  push one more commit, to get a run on it. "Re-run" in the Actions tab does not help: its check is
+  reported on the old commit.
 
 ## Authors List Testing
 

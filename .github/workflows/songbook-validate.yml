@@ -13,10 +13,14 @@ on:
         required: false
         default: true
         type: boolean
+      commit-build:
+        description: 'Commit the rebuilt json/ to the pull request branch (needs contents: write in the caller)'
+        required: false
+        default: false
+        type: boolean
 
-permissions:
-  contents: read
-  pull-requests: write
+# No permissions block here: the permissions of the calling job apply.
+# The caller grants pull-requests: write for the comments, and contents: write for commit-build.
 
 jobs:
   test:
@@ -27,6 +31,9 @@ jobs:
       with:
         # songbook-lastmod reads dates from the full git history
         fetch-depth: 0
+        # commit-build pushes to the pull request branch, so check out the branch, not the merge commit.
+        # Empty (on push, or with commit-build off) means the default ref.
+        ref: ${{ inputs.commit-build && github.head_ref || '' }}
     - uses: actions/setup-node@v5
       with:
         node-version: ${{ inputs.node-version }}
@@ -71,6 +78,29 @@ jobs:
         set -o pipefail
         pnpm exec songbook-lastmod --check 2>&1 | tee lastmod-output.txt
       continue-on-error: true
+
+    # Only for a pull request from a branch of the same repo: the token cannot push to a fork.
+    # A push made with GITHUB_TOKEN starts no new workflow run.
+    - name: Commit build
+      id: commit-build
+      if: >-
+        inputs.commit-build
+        && github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && steps.test.outcome == 'success'
+      env:
+        BRANCH: ${{ github.head_ref }}
+      run: |
+        git add -A json
+        if git diff --cached --quiet; then
+          echo "json/ is up to date" >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git commit -m "build"
+        git push origin "HEAD:$BRANCH"
+        echo "Committed rebuilt json/: $(git rev-parse --short HEAD)" >> "$GITHUB_STEP_SUMMARY"
 
     - name: Comment validation errors on PR
       if: steps.test.outcome == 'failure' && github.event_name == 'pull_request'
