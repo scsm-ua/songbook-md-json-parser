@@ -1,235 +1,161 @@
-# Plan: build the songbook in GitHub Actions and commit `json/` to the pull request
+# Plan: check that the songbook is built, and build it in GitHub Actions on request
+
+> **Redesigned on 2026-12-13.** The first version of this plan committed the build from the validation
+> workflow on every pull request (input `commit-build`). It was implemented and tested in
+> `gaudiya-gitanjali-ua` pull request 37, then replaced by the design below. See "History".
 
 ## Goal
 
-When a pull request changes markdown, the workflow builds the songbook and commits the rebuilt `json/`
-to the pull request branch. The author no longer has to run `npm run build` and commit the result.
+- A pull request with stale `json/` fails validation, with a comment that says so.
+- The author can rebuild and commit `json/` without a local checkout: a second workflow, started by
+  hand, does it.
+- The validation workflow stays read-only. It never writes to the repo.
 
-The commit is optional. A songbook turns it on with one input in its workflow file. With the input off,
-the workflow behaves exactly as today.
-
-## What exists today (checked 2026-12-12)
+## What exists (checked 2026-12-12)
 
 - `json/` is committed in every songbook. `songbook-build` deletes it and regenerates it from markdown.
-- The reusable workflow `.github/workflows/songbook-validate.yml` already runs `pnpm run build`, then
-  validates. It throws the build result away.
-- Nothing checks that the committed `json/` matches the markdown. A pull request with stale `json/` passes.
-- The reusable workflow declares `permissions: contents: read, pull-requests: write` at the top.
-- On a `pull_request` event `actions/checkout` checks out the merge commit of the pull request, in
-  detached HEAD. A commit made there cannot be pushed to the branch.
-- `gaudiya-gitanjali-ua` is on `feature/lastmod`. Its workflow and its `package.json` point at the parser
-  branch `feature/lastmod`. Its working tree has rebuilt `json/` files that are not committed, which is
-  the case this plan automates.
+- The reusable workflow `.github/workflows/songbook-validate.yml` runs `pnpm run build`, then validates.
+- Before this change nothing checked that the committed `json/` matches the markdown.
+- A build on GitHub gives the same bytes as a local build: in pull request 37 the run on a hand-made
+  `build` commit found no difference.
 
 ## Decisions
 
 | Question | Decision | Why |
 |---|---|---|
-| How is it turned on? | Input `commit-build`, boolean, default `false`. | Pushing needs `contents: write` from the caller. With default `true`, every songbook that grants `contents: read` would fail on the next parser bump. |
-| On which events does it commit? | `pull_request` only, and only when the branch is in the same repo. | The request is about the current pull request. On `push` to `main` there is no branch to fix, and `main` may be protected. For a pull request from a fork the token is read-only. |
-| What is committed? | `git add -A json`, nothing else. | `json/` is the only build output. `-A` also records deleted files, because the build cleans the directory. `pnpm-lock.yaml`, `authors.log` and markdown stay untouched. |
-| When is it committed? | After validation, only if validation passed and `json/` differs from the branch. | Invalid output should not land on the branch. No diff means no commit, so a second run does nothing. |
-| Do the authors check and the lastmod check block the commit? | No. | They do not say anything about whether `json/` matches markdown. They still fail the run as today. |
-| Which commit is checked out? | With `commit-build` on: the head of the pull request branch (`github.head_ref`). Otherwise: as today. | A commit can be pushed only from the branch itself. Validation then runs on the branch, not on its merge with `main`. |
-| Who is the commit author? | `github-actions[bot]`, message `build`. | Same subject as the hand-made build commits ("build (#31)"). |
-| Which token pushes? | The default `GITHUB_TOKEN`. | No secret to set up. See "The bot commit starts no new run" for the cost. |
-| How does the reusable workflow get write access? | Remove its top-level `permissions` block. The caller's `permissions` then apply. | A called workflow can only lower the caller's permissions, and `permissions` cannot depend on an input. Without the block, a caller that grants `contents: read` keeps a read-only token. |
-| Where does the logic live? | Inline shell step in the reusable workflow. | About ten lines. A separate script would need its own bin entry and release. |
+| What happens when `json/` is stale? | The check fails and the workflow comments "Project Is Not Built" on the pull request. | A warning alone would let stale `json/` be merged by oversight. |
+| Does a stale `json/` stop the other checks? | No. Every check runs, then the run fails once at the end. | One run shows all problems. The existing checks already work this way. |
+| Can the check be turned off? | Yes, input `check-build`, default `true`. | Same as `check-lastmod`. |
+| Who commits the build? | A separate reusable workflow, `songbook-build.yml`, started by hand in the songbook repo. | The bot commits only when asked. Authors do not get surprise commits on their branch. |
+| Permissions | Validation: `contents: read`, `pull-requests: write`, declared in the reusable workflow as before. Build: `contents: write`. | Runs on pull requests keep a read-only token. Songbooks that only validate need no change in their `permissions`. |
+| What does the build workflow commit? | `git add -A json`, nothing else, and only if validation passed and there is a difference. | `json/` is the only build output. `-A` records deleted files. Invalid output should not land on the branch. |
+| Which branch? | The branch picked in "Run workflow". | That is the ref of a manual run. |
+| Commit author and token | `github-actions[bot]`, message `build`, the default `GITHUB_TOKEN`. | No secret to set up. |
 
-## Part 1. Parser: reusable workflow
+## Part 1. Parser
 
-File: `.github/workflows/songbook-validate.yml`.
+### `songbook-validate.yml`
 
-1. **Input.**
+1. Input `check-build`, boolean, default `true`.
+2. Step "Check that the build is committed", right after `pnpm run build`:
+   - `git status --porcelain -- json` is empty: pass.
+   - Otherwise: write the number of files and the first 30 lines to `build-output.txt`, fail.
+   - `continue-on-error: true`, like the other checks.
+3. Step "Comment not built project on PR", with the content of `build-output.txt`.
+4. The last step (`exit 1`) also looks at the new check.
+5. The `commit-build` input, the `ref` of the checkout and the "Commit build" step of the first version
+   are removed. The top-level `permissions` block is back.
 
-   ```yaml
-   commit-build:
-     description: 'Commit the rebuilt json/ to the pull request branch (needs contents: write in the caller)'
-     required: false
-     default: false
-     type: boolean
-   ```
+### `songbook-build.yml` (new)
 
-2. **Permissions.** Delete the top-level `permissions` block.
+Trigger `workflow_call`, input `node-version`. Steps:
 
-3. **Checkout.** Add `ref`. It is empty on `push` and when the input is off, which means the default ref.
+1. Fail if the run was not started on a branch.
+2. Checkout, Node, pnpm, cache, `pnpm install`, `pnpm run build`.
+3. `pnpm run test`. A failure stops the run, nothing is committed.
+4. Commit: `git add -A json`; no difference means no commit; otherwise commit `build` as
+   `github-actions[bot]` and push to the branch. The run summary names the commit.
 
-   ```yaml
-   - uses: actions/checkout@v5
-     with:
-       fetch-depth: 0
-       ref: ${{ inputs.commit-build && github.head_ref || '' }}
-   ```
+### Docs
 
-4. **Commit step**, after "Check last modified dates" and before the comment steps.
+`README.md`, section "GitHub Actions": the build check and `check-build`, the manual build workflow,
+the `git pull` note and the approval note.
 
-   ```yaml
-   - name: Commit build
-     id: commit-build
-     if: >-
-       inputs.commit-build
-       && github.event_name == 'pull_request'
-       && github.event.pull_request.head.repo.full_name == github.repository
-       && steps.test.outcome == 'success'
-     env:
-       BRANCH: ${{ github.head_ref }}
-     run: |
-       git add -A json
-       if git diff --cached --quiet; then
-         echo "json/ is up to date" >> "$GITHUB_STEP_SUMMARY"
-         exit 0
-       fi
-       git config user.name "github-actions[bot]"
-       git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-       git commit -m "build"
-       git push origin "HEAD:$BRANCH"
-       echo "Committed rebuilt json/: $(git rev-parse --short HEAD)" >> "$GITHUB_STEP_SUMMARY"
-   ```
+### The bot commit and "awaiting approval"
 
-   - The branch name goes through `env`, not straight into the script. A branch name is text chosen by
-     the author of the pull request.
-   - The step has no `continue-on-error`. A failed push fails the run.
-   - A pull request from a fork skips the step. The run then works as today.
+Seen in pull request 37 (runs 183 and 185): a push made with `GITHUB_TOKEN` does start a `pull_request`
+run, with `github-actions[bot]` as the actor, but GitHub holds it with the status "action required"
+until someone with write access presses "Approve and run".
 
-5. **Docs.** `README.md`, section "GitHub Actions":
-   - the `commit-build` example, with the `permissions` block;
-   - add the `permissions` block to the basic example too, because the reusable workflow no longer sets it;
-   - a note for authors: after the bot commit, run `git pull` before the next push;
-   - a note on required status checks: the bot commit has no check, and how to get one
-     (see "The bot commit starts no new run").
-
-### The bot commit starts no new run
-
-GitHub does not start workflows for a push made with `GITHUB_TOKEN`. So the `build` commit becomes the
-head of the pull request and has no check run of its own.
-
-- The content of that commit was validated in the run that created it: build, validate, then commit.
-- If the repo has a branch protection rule with a required status check, the pull request waits for a
-  check on the new head and cannot be merged until a run happens on that head. Ways to get one:
-  - close and reopen the pull request;
-  - push one more commit. If it changes no markdown, the build finds no diff and the check stays on the head.
-
-  "Re-run" in the Actions tab does not help: the check of a re-run is reported on the old commit.
-- Without such a rule the pull request merges normally. It only shows no checks on its last commit.
-- An author who runs `npm run build` and commits `json/` by hand, as before, never meets this: the
-  workflow finds no diff and makes no commit.
-- This is accepted (decided 2026-12-12): the workflow uses the default token only. A push with another
-  token (a personal access token or a GitHub App token in a secret) would start a new run, but it is not
-  planned.
-
-### Two runs at once
-
-Two pushes in a row start two runs. The older one may try to push its `build` commit after the branch
-has moved, and the push is rejected. The caller avoids this with a `concurrency` group that cancels the
-older run (see Part 2).
-
-### What does not change
-
-- `meta.lastmod`. The `build` commit touches only `json/`, and `songbook-lastmod` reads the history of
-  `songs/*.md` and `pages/*.md`. The dates in markdown are still set by hand with `npm run lastmod`.
-- `authors.log`. Still updated by hand with `npm run update-authors`.
+- After a manual build, the pull request therefore shows "awaiting approval". The approved run is the
+  one that reports `json/` as built on the last commit.
+- So the flow is: run the build workflow, then approve the validation run.
+- This was seen for a push made from a `pull_request` run. For a push made from a manual run it is
+  expected to be the same, and is one of the test cases.
 
 ## Part 2. Changes in `gaudiya-gitanjali-ua`
 
-One file: `.github/workflows/validate.yml`. `package.json` does not change.
+`.github/workflows/validate.yml` goes back to what it was before the first version:
 
 ```diff
- name: Validate Songbook
-
- on:
-   push:
-     branches: [ main ]
-   pull_request:
-   workflow_dispatch:
-
-+concurrency:
-+  group: validate-${{ github.ref }}
-+  cancel-in-progress: true
-+
+-concurrency:
+-  group: validate-${{ github.ref }}
+-  cancel-in-progress: true
+-
  jobs:
    validate:
      uses: scsm-ua/songbook-md-json-parser/.github/workflows/songbook-validate.yml@feature/lastmod
-+    with:
-+      commit-build: true
+-    with:
+-      commit-build: true
 
      permissions:
--      contents: read
-+      contents: write
+-      contents: write
++      contents: read
        pull-requests: write
 ```
 
-The file after the change:
+New file `.github/workflows/build.yml`:
 
 ```yaml
-name: Validate Songbook
+name: Build Songbook
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
   workflow_dispatch:
 
 concurrency:
-  group: validate-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-${{ github.ref }}
 
 jobs:
-  validate:
-    uses: scsm-ua/songbook-md-json-parser/.github/workflows/songbook-validate.yml@feature/lastmod
-    with:
-      commit-build: true
+  build:
+    uses: scsm-ua/songbook-md-json-parser/.github/workflows/songbook-build.yml@feature/lastmod
 
     permissions:
       contents: write
-      pull-requests: write
 ```
 
-- `@feature/lastmod` is the ref the file has today, for testing. Before the merge to `main` it becomes
-  the release tag, together with the parser version in `package.json`.
-- What the author of a pull request sees: they push markdown, and a minute later a `build` commit by
-  `github-actions[bot]` appears in the pull request. The run summary names the commit. They run
-  `git pull` before the next push.
-- The rebuilt `json/` files that are uncommitted in the working tree today can be dropped
-  (`git restore json`). The first run commits them.
+- `@feature/lastmod` is the ref used for testing. Before the merge to `main` it becomes the release tag
+  in both files, together with the parser version in `package.json`.
+- GitHub shows the "Run workflow" button only for a workflow file that is on the default branch. Until
+  `build.yml` is on `main`, the workflow cannot be started from the Actions tab.
+- The `concurrency` group makes two builds of the same branch run one after another.
 
 ## Part 3. Tests
 
-A workflow cannot be run locally, so it is tested on the open pull request of `gaudiya-gitanjali-ua`
-(`feature/lastmod`), with the workflow pointing at the parser branch.
+On a pull request of `gaudiya-gitanjali-ua`, with both workflows pointing at the parser branch.
 
 | Case | Expected |
 |---|---|
-| Markdown changed, `json/` stale | One `build` commit on the branch, with `json/` only. Run is green. |
-| Close and reopen the pull request after the `build` commit | New run on the `build` commit. No new commit. Summary says `json/` is up to date. Check is green on the head. |
-| Song deleted | The `build` commit deletes its JSON file. |
-| Validation fails | No commit. Comment "Validation Failed" as today. |
-| lastmod check fails, validation passes | `build` commit is pushed, run is red. |
-| `commit-build` removed from the caller, `contents: read` | No commit, run works as before this change. |
-| Push to `main` | No commit. |
-
-Not tested by hand: a pull request from a fork. The condition is read from the workflow file.
+| Markdown changed, `json/` not rebuilt | Run is red. Comment "Project Is Not Built" lists the files. No bot commit. |
+| Stale `json/` and an outdated `lastmod` together | Two comments, one run, red. |
+| Build workflow run on that branch | One `build` commit with `json/` only. |
+| Validation run after the bot commit | Held as "awaiting approval". After approval: green, no "not built" comment. |
+| Build workflow run when `json/` is up to date | No commit. Summary says nothing to commit. |
+| Build workflow run when validation fails | Run is red, no commit. |
+| `check-build: false` | Stale `json/` passes as before. |
+| Push to `main` with `json/` built | Green. |
 
 ## Part 4. Rollout
 
-1. Parser: implement Part 1 on a branch, test with `gaudiya-gitanjali-ua`, merge, tag. The tag is the one
-   after the lastmod release (`v1.11.0`), or the same tag if both are merged together.
-2. `gaudiya-gitanjali-ua`: Part 2, with the tag in the workflow ref and in `package.json`.
-3. Other songbooks, on their next parser bump: check that the workflow file has a `permissions` block
-   (see "To confirm"). Turn `commit-build` on where wanted.
+1. Parser: merge, tag. The tag is the one after the lastmod release (`v1.11.0`), or the same tag if both
+   are merged together.
+2. `gaudiya-gitanjali-ua`: Part 2 with the tag.
+3. Other songbooks, on their next parser bump: the build check is on by default, so a songbook with
+   stale `json/` on `main` turns red until it is rebuilt. Add `build.yml` where wanted.
 
 ## Out of scope
 
-- Committing on `push` to `main` or on `workflow_dispatch`.
-- A check that fails when `json/` is stale and `commit-build` is off.
-- Updating `meta.lastmod` or `authors.log` in the workflow. `songbook-lastmod` asks the operator
+- Building without a request, on every pull request (the first version).
+- A push token other than `GITHUB_TOKEN`. It would avoid the approval step.
+- Updating `meta.lastmod` or `authors.log` in a workflow. `songbook-lastmod` asks the operator
   questions, so it cannot run unattended.
-- A separate push token that starts a new run after the bot commit. The default token is the choice.
+- Pull requests from forks. The build workflow runs on branches of the repo itself.
 
-## To confirm
+## History
 
-- Whether the workflow files of the other 8 songbooks have their own `permissions` block. Without one,
-  after the block is removed from the reusable workflow, the token gets the default permissions of the
-  repo, and the comment steps fail if that default is read-only. Not checked: those repos were not read.
-
-Confirmed on 2026-12-12: default token only, commit on pull requests only, `commit-build` defaults to
-`false` for the start.
+- 2026-12-12, first version: input `commit-build` in `songbook-validate.yml`. On a pull request the
+  workflow checked out the branch, built, and pushed a `build` commit. It needed `contents: write` in
+  the caller and no `permissions` block in the reusable workflow.
+- Tested in pull request 37: the commit step worked. Each bot commit started a second run that waited
+  for approval, and an approved run repeated the comments of the first.
+- 2026-12-13, replaced: validation is read-only and reports stale `json/`; the commit moved to a
+  workflow started by hand.

@@ -57,17 +57,19 @@ jobs:
       pull-requests: write
 ```
 
-The `permissions` block is needed: the reusable workflow sets none and uses the ones given here.
-`pull-requests: write` lets it comment on the pull request.
+`pull-requests: write` lets the workflow comment on the pull request. It never writes to the repo.
 
 This workflow automatically:
 - ✅ Builds the songbook
+- ✅ Checks that the committed `json/` matches the build result
 - ✅ Validates JSON files
 - ✅ Tests authors list (if `authors.log` exists)
 - ✅ Checks that `meta.lastmod` of every song and page is up to date (`songbook-lastmod --check`)
-- ✅ Comments on PR if validation fails
+- ✅ Comments on PR for every check that fails
 
-To turn the date check off:
+All checks run even when an earlier one fails, so one run shows every problem.
+
+To turn the date check or the build check off:
 
 ```yaml
 jobs:
@@ -75,47 +77,41 @@ jobs:
     uses: scsm-ua/songbook-md-json-parser/.github/workflows/songbook-validate.yml@main
     with:
       check-lastmod: false
+      check-build: false
 ```
 
-### Commit the build to the pull request
+### Build in GitHub Actions
 
-With `commit-build: true` the workflow commits the rebuilt `json/` to the pull request branch, so the
-author does not have to run `npm run build`. It is off by default and needs `contents: write`:
+When `json/` is not rebuilt, the validation fails with the comment "Project Is Not Built". Either run
+`npm run build` and commit `json/`, or let a second, manual workflow do it. Add it to the songbook repo
+as `.github/workflows/build.yml`:
 
 ```yaml
-name: Validate Songbook
+name: Build Songbook
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
+  workflow_dispatch:
 
 concurrency:
-  group: validate-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-${{ github.ref }}
 
 jobs:
-  validate:
-    uses: scsm-ua/songbook-md-json-parser/.github/workflows/songbook-validate.yml@main
-    with:
-      commit-build: true
+  build:
+    uses: scsm-ua/songbook-md-json-parser/.github/workflows/songbook-build.yml@main
 
     permissions:
       contents: write
-      pull-requests: write
 ```
 
-- The commit is made only on a pull request from a branch of the same repo, not from a fork and not on
-  a push to `main`.
-- It is made only if validation passed and `json/` differs. It contains `json/` only, its message is
-  `build`, its author is `github-actions[bot]`.
+To run it: Actions tab, "Build Songbook", "Run workflow", pick the branch.
+
+- It builds, validates, and commits the rebuilt `json/` to that branch. The commit contains `json/`
+  only, its message is `build`, its author is `github-actions[bot]`.
+- If validation fails, or `json/` is already up to date, it commits nothing.
+- GitHub shows the "Run workflow" button only when `build.yml` is on the default branch.
 - After the bot commit, run `git pull` before your next push.
-- The `concurrency` block cancels the older run when two pushes come in a row, so it does not try to
-  push to a branch that has moved.
-- GitHub starts no workflow run for the bot commit, so the last commit of the pull request has no
-  check. If the branch rules of `main` require a status check, close and reopen the pull request, or
-  push one more commit, to get a run on it. "Re-run" in the Actions tab does not help: its check is
-  reported on the old commit.
+- The bot commit starts a new validation run on the pull request. GitHub holds it until someone with
+  write access presses "Approve and run"; until then the pull request shows "awaiting approval".
 
 ## Authors List Testing
 

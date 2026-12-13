@@ -1,0 +1,71 @@
+name: Reusable Songbook Build
+
+# Builds the songbook and commits the rebuilt json/ to the branch the workflow was started on.
+# Meant for a manual start (workflow_dispatch) in the songbook repo.
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: 'Node.js version'
+        required: false
+        default: '24'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Require a branch
+      if: github.ref_type != 'branch'
+      run: |
+        echo "Start this workflow on a branch, not on a tag." >&2
+        exit 1
+
+    - uses: actions/checkout@v5
+    - uses: actions/setup-node@v5
+      with:
+        node-version: ${{ inputs.node-version }}
+    - uses: pnpm/action-setup@v6
+      with:
+        version: 11
+
+    - name: Get pnpm store directory
+      id: pnpm-cache
+      shell: bash
+      run: echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
+
+    - uses: actions/cache@v5
+      with:
+        path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+        key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+        restore-keys: |
+          ${{ runner.os }}-pnpm-store-
+
+    - run: pnpm install
+    - run: pnpm run build
+
+    # Invalid output is not committed: a failure here stops the run.
+    - name: Run validation
+      run: pnpm run test
+
+    # The push is made with GITHUB_TOKEN, as github-actions[bot].
+    # GitHub holds the validation run that this push starts until a maintainer approves it.
+    - name: Commit build
+      env:
+        BRANCH: ${{ github.ref_name }}
+      run: |
+        git add -A json
+        if git diff --cached --quiet; then
+          echo "json/ is up to date, nothing to commit" >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git commit -m "build"
+        git push origin "HEAD:refs/heads/$BRANCH"
+        echo "Committed rebuilt json/ to $BRANCH: $(git rev-parse --short HEAD)" >> "$GITHUB_STEP_SUMMARY"
