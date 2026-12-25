@@ -82,9 +82,9 @@ jobs:
 
 ### Build in GitHub Actions
 
-When `json/` is not rebuilt, the validation fails with the comment "Project Is Not Built". Either run
-`npm run build` and commit `json/`, or let a second, manual workflow do it. Add it to the songbook repo
-as `.github/workflows/build.yml`:
+When `json/` is not rebuilt, the validation fails with the comment "Project Is Not Built"
+(unless the songbook sets `check-build: false`). Either run `npm run build` and commit `json/`, or let
+a second workflow do it. Add it to the songbook repo as `.github/workflows/build.yml`:
 
 ```yaml
 name: Build Songbook
@@ -93,7 +93,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.head_ref || github.ref }}
 
 jobs:
   build:
@@ -103,15 +103,72 @@ jobs:
       contents: write
 ```
 
-To run it: Actions tab, "Build Songbook", "Run workflow", pick the branch.
+This one runs only by hand: Actions tab, "Build Songbook", "Run workflow", pick the branch. GitHub
+shows that button only when `build.yml` is on the default branch.
 
-- It builds, validates, and commits the rebuilt `json/` to that branch. The commit contains `json/`
-  only, its message is `build`, its author is `github-actions[bot]`.
-- If validation fails, or `json/` is already up to date, it commits nothing.
-- GitHub shows the "Run workflow" button only when `build.yml` is on the default branch.
+What the build does:
+
+- It builds, runs the same checks as the validation, and commits the rebuilt `json/` to the branch.
+- The commit contains `json/` only, its message is `build [skip ci]`, its author is
+  `github-actions[bot]`.
+- If the JSON validation fails, or `json/` is already up to date, it commits nothing. A failed authors
+  or `meta.lastmod` check does not stop the commit, but the run ends red.
 - After the bot commit, run `git pull` before your next push.
-- The bot commit starts a new validation run on the pull request. GitHub holds it until someone with
-  write access presses "Approve and run"; until then the pull request shows "awaiting approval".
+
+#### Other ways to start the build
+
+The songbook repo chooses when the build runs, by the `on:` block of its `build.yml`. The reusable
+workflow works with each of these, alone or together with `workflow_dispatch`.
+
+On every push to a pull request (commits to the pull request branch):
+
+```yaml
+on:
+  pull_request:
+```
+
+On every push to chosen branches (commits to that branch):
+
+```yaml
+on:
+  push:
+    branches: [ 'songs/**' ]
+```
+
+By the label `build` on a pull request. The workflow removes the label afterwards, so it needs
+`pull-requests: write` too. Create the label in the repo once.
+
+```yaml
+on:
+  pull_request:
+    types: [ labeled ]
+
+jobs:
+  build:
+    if: github.event.label.name == 'build'
+    uses: scsm-ua/songbook-md-json-parser/.github/workflows/songbook-build.yml@main
+
+    permissions:
+      contents: write
+      pull-requests: write
+```
+
+Notes for these:
+
+- The `permissions` block is needed: the reusable build workflow sets none and uses the ones given.
+- It does not work for a pull request from a fork: the workflow cannot push there.
+- Do not start it on a push to a protected branch such as `main`: the push of the commit is rejected.
+
+#### `[skip ci]`
+
+`[skip ci]` in the message of the bot commit means GitHub starts no workflow run for it. Without it,
+GitHub would hold a validation run on the pull request until someone presses "Approve and run", and a
+build started on push would start itself again.
+
+- The bot commit shows no checks in the pull request. Its content was checked by the build run that
+  made it. If the branch rules require a status check, push one more commit to get one.
+- On a squash merge GitHub puts the commit messages into the description of the merged commit. Delete
+  the `[skip ci]` line there, or the validation run on the default branch is skipped too.
 
 ## Authors List Testing
 

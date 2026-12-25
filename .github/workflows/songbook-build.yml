@@ -1,7 +1,14 @@
 name: Reusable Songbook Build
 
-# Builds the songbook and commits the rebuilt json/ to the branch the workflow was started on.
-# Meant for a manual start (workflow_dispatch) in the songbook repo.
+# Builds the songbook, runs the checks, and commits the rebuilt json/ to the branch.
+#
+# The songbook repo decides when it runs, with the "on:" of its own workflow file:
+#   workflow_dispatch          by hand, on the picked branch
+#   pull_request               on a pull request, commits to its branch (any types, also "labeled")
+#   push                       on a push to a branch, commits to that branch
+#
+# The commit message has [skip ci], so GitHub starts no validation run for the bot commit.
+# That is why this workflow runs the same checks as songbook-validate.yml itself.
 
 on:
   workflow_call:
@@ -11,22 +18,46 @@ on:
         required: false
         default: '24'
         type: string
+      check-lastmod:
+        description: 'Fail when meta.lastmod of a song or page is not up to date (songbook-lastmod --check)'
+        required: false
+        default: true
+        type: boolean
 
-permissions:
-  contents: write
+# No permissions block here: the permissions of the calling job apply.
+# The caller grants contents: write to push the commit,
+# and pull-requests: write only if it starts the build by a label (to remove the label).
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
+    env:
+      # The pull request branch on pull_request, otherwise the branch of the run (manual start or push).
+      BRANCH: ${{ github.head_ref || github.ref_name }}
+
     steps:
-    - name: Require a branch
-      if: github.ref_type != 'branch'
+    - name: Check where the commit goes
+      env:
+        IS_PR: ${{ github.event_name == 'pull_request' }}
+        SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        REF_TYPE: ${{ github.ref_type }}
       run: |
-        echo "Start this workflow on a branch, not on a tag." >&2
-        exit 1
+        if [ "$IS_PR" = "true" ] && [ "$SAME_REPO" != "true" ]; then
+          echo "The pull request comes from a fork. The workflow cannot push there." >&2
+          exit 1
+        fi
+        if [ "$IS_PR" != "true" ] && [ "$REF_TYPE" != "branch" ]; then
+          echo "This workflow commits to a branch. It cannot run on a tag." >&2
+          exit 1
+        fi
 
     - uses: actions/checkout@v5
+      with:
+        # the branch itself, not the merge commit of the pull request
+        ref: ${{ env.BRANCH }}
+        # songbook-lastmod reads dates from the full git history
+        fetch-depth: 0
     - uses: actions/setup-node@v5
       with:
         node-version: ${{ inputs.node-version }}
@@ -49,15 +80,27 @@ jobs:
     - run: pnpm install
     - run: pnpm run build
 
-    # Invalid output is not committed: a failure here stops the run.
     - name: Run validation
+      id: test
       run: pnpm run test
+      continue-on-error: true
 
-    # The push is made with GITHUB_TOKEN, as github-actions[bot].
-    # GitHub holds the validation run that this push starts until a maintainer approves it.
+    - name: Test authors list
+      id: test-authors
+      if: hashFiles('authors.log') != ''
+      run: pnpm run test:authors
+      continue-on-error: true
+
+    - name: Check last modified dates
+      id: lastmod
+      if: inputs.check-lastmod
+      run: pnpm exec songbook-lastmod --check
+      continue-on-error: true
+
+    # Invalid json/ is not committed. The authors and lastmod checks do not block the commit:
+    # they say nothing about whether json/ matches the markdown. They still fail the run below.
     - name: Commit build
-      env:
-        BRANCH: ${{ github.ref_name }}
+      if: steps.test.outcome == 'success'
       run: |
         git add -A json
         if git diff --cached --quiet; then
@@ -66,6 +109,27 @@ jobs:
         fi
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        git commit -m "build"
+        git commit -m "build [skip ci]"
         git push origin "HEAD:refs/heads/$BRANCH"
         echo "Committed rebuilt json/ to $BRANCH: $(git rev-parse --short HEAD)" >> "$GITHUB_STEP_SUMMARY"
+
+    # Only when a label started the run: take it off, so that it can be added again for the next build.
+    # Needs pull-requests: write in the caller; without it the step only warns.
+    - name: Remove the label
+      if: always() && github.event_name == 'pull_request' && github.event.action == 'labeled'
+      uses: actions/github-script@v8
+      with:
+        script: |
+          try {
+            await github.rest.issues.removeLabel({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              name: context.payload.label.name
+            });
+          } catch (error) {
+            core.warning(`Label was not removed: ${error.message}`);
+          }
+
+    - if: steps.test.outcome == 'failure' || steps.test-authors.outcome == 'failure' || steps.lastmod.outcome == 'failure'
+      run: exit 1
