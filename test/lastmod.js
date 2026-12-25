@@ -9,9 +9,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
-const { setDate, getDate } = require('./lib/lastmod');
+const { setDate, getDate } = require('../lib/lastmod');
 
-const CLI = path.join(__dirname, 'lastmod.js');
+const CLI = path.join(__dirname, '..', 'bin', 'lastmod.js');
 const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'songbook-lastmod-'));
 
 let failures = 0;

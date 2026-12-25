@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-const { listAuthors } = require('./lib/list-authors');
+const { listAuthors } = require('../lib/list-authors');
 
 /**
  * CLI tool to list all unique authors from built JSON song files

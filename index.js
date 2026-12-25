@@ -6,7 +6,7 @@ const { parsePages } = require('./lib/parse-pages');
 const { render } = require('./lib/render');
 const { parseContents, parseIndex } = require('./lib/parse-meta');
 const { getDefaultPaths } = require('./lib/config');
-const { build } = require('./build');
+const { build } = require('./lib/build');
 const { 
     validateSong, 
     validateSongFile, 
@@ -17,6 +17,7 @@ const {
 } = require('./lib/validate');
 const { listAuthors } = require('./lib/list-authors');
 const { lastmod } = require('./lib/lastmod');
+const { check } = require('./lib/check');
 
 module.exports = {
     build,
@@ -36,5 +37,6 @@ module.exports = {
     validateDirectory,
     formatValidationResults,
     listAuthors,
-    lastmod
+    lastmod,
+    check
 };

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-const { lastmod } = require('./lib/lastmod');
+const { lastmod } = require('../lib/lastmod');
 
 const args = process.argv.slice(2);
 

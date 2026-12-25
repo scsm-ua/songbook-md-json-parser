@@ -5,9 +5,11 @@ This document describes the test coverage for the song JSON schema validation.
 ## Test Structure
 
 ```
-test-fixtures/
-├── valid/          # Valid example files - test all schema features
-└── invalid/        # Invalid test cases - test error detection
+test/fixtures/
+├── valid-songs/    # Valid song files - test all schema features
+├── invalid-songs/  # Invalid song files - test error detection
+├── valid-pages/    # Valid page files
+└── invalid-pages/  # Invalid page files
 ```
 
 ## Valid Test Fixtures (11 files)

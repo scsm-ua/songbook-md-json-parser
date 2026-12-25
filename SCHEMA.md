@@ -6,6 +6,26 @@ Technical documentation for the JSON schema and validation system.
 
 Songs are validated against a JSON Schema that ensures structural correctness.
 
+### Where Things Are
+
+```
+schema/
+├── song.source.js        # Song schema, the source to edit
+├── page.source.js        # Page schema, the source to edit
+├── build-schema.js       # Converts the sources to JSON Schema (npm run build:schema)
+├── song.ajv-build.json   # Generated, do not edit
+└── page.ajv-build.json   # Generated, do not edit
+lib/validate.js           # Validation functions
+bin/validate.js           # The songbook-validate command
+test/
+├── exit-codes.js         # Checks the exit codes of the validator on the fixtures
+└── fixtures/
+    ├── valid-songs/
+    ├── invalid-songs/
+    ├── valid-pages/
+    └── invalid-pages/
+```
+
 ### Required Fields
 
 - `meta` - Metadata object
@@ -189,13 +209,14 @@ console.log(formatValidationResults(results));
 
 ### Test Fixtures
 
-Located in `test-fixtures/`:
+Located in `test/fixtures/`, with the same four folders for pages (`valid-pages/`, `invalid-pages/`).
+See `test/fixtures/README.md` for what each fixture covers.
 
-**Valid examples** (`test-fixtures/valid-songs/`):
+**Valid examples** (`test/fixtures/valid-songs/`):
 - Reference implementations
 - Example song files that pass validation
 
-**Invalid test cases** (`test-fixtures/invalid-songs/`):
+**Invalid test cases** (`test/fixtures/invalid-songs/`):
 
 1. `missing-required-fields.json` - Missing `first_line` and `verses`
 2. `missing-author.json` - No author field (violates anyOf rule)
@@ -215,21 +236,25 @@ npm run validate:songs
 # Test with invalid files (exit code 1)
 npm run validate:songs:invalid
 
-# Run all automated tests
+# The same for pages
+npm run validate:pages
+npm run validate:pages:invalid
+
+# Run all automated tests (the scripts in test/)
 npm test
 ```
 
 ### Manual Testing
 
 ```bash
-# Test specific directory
-node validate.js ./test-fixtures/valid-songs
+# Test specific directory (a directory needs --type song or --type page)
+node bin/validate.js ./test/fixtures/valid-songs --type song
 
 # Check exit code (bash/zsh)
 echo $?  # Prints 0 for success, 1 for failure
 
 # Use in scripts
-node validate.js ./json/songs && echo "✅ Passed" || echo "❌ Failed"
+node bin/validate.js ./json/songs --type song && echo "✅ Passed" || echo "❌ Failed"
 ```
 
 ## Exit Codes

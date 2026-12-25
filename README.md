@@ -69,6 +69,12 @@ This workflow automatically:
 
 All checks run even when an earlier one fails, so one run shows every problem.
 
+The checks themselves are one command of this package, `songbook-check`. Both workflows (validation
+and build) run it, so they always test the same things. Because the command comes from the installed
+package, the workflow ref and the parser version in the songbook's `package.json` and lock file have to
+be moved together: a workflow that is newer than the installed parser fails with
+"Command songbook-check not found".
+
 To turn the date check or the build check off:
 
 ```yaml
@@ -101,6 +107,7 @@ jobs:
 
     permissions:
       contents: write
+      checks: write
 ```
 
 This one runs only by hand: Actions tab, "Build Songbook", "Run workflow", pick the branch. GitHub
@@ -150,6 +157,7 @@ jobs:
 
     permissions:
       contents: write
+      checks: write
       pull-requests: write
 ```
 
@@ -165,8 +173,14 @@ Notes for these:
 GitHub would hold a validation run on the pull request until someone presses "Approve and run", and a
 build started on push would start itself again.
 
-- The bot commit shows no checks in the pull request. Its content was checked by the build run that
-  made it. If the branch rules require a status check, push one more commit to get one.
+- No validation run starts for the bot commit. So the build reports the result of its own checks on
+  that commit, as a check named `validate / test`: green if JSON validation, authors and
+  `meta.lastmod` all passed, red if any failed. This needs `checks: write`.
+- The name has to be the one that the branch rules require, which is `<job name in the validation
+  workflow> / test`. If the job is not called `validate`, set the input `report-check` to the right
+  name. An empty `report-check` turns the report off.
+- Without the report, a branch rule that requires the validation check shows "Expected — Waiting for
+  status to be reported" on the bot commit and blocks the merge.
 - On a squash merge GitHub puts the commit messages into the description of the merged commit. Delete
   the `[skip ci]` line there, or the validation run on the default branch is skipped too.
 
@@ -210,6 +224,11 @@ After installing this package, you can use:
 - `songbook-list-authors` - Display all unique authors
 - `songbook-test-authors` - Test authors against `authors.log`
 
+### Check Commands
+- `songbook-check` - Run all checks (JSON validation, authors list, last modified dates), exit code 1 if any fails
+- `songbook-check --built` - Also fail when `json/` differs from what is committed (run it right after the build)
+- `songbook-check --no-lastmod` - Skip the last modified dates
+
 ### Last Modified Date Commands
 - `songbook-lastmod` - Set `meta.lastmod` in songs and pages from git history (interactive)
 - `songbook-lastmod --check` - Report files whose `meta.lastmod` needs attention, exit code 1 if any
@@ -250,7 +269,7 @@ Which day is used:
   happens after a squash or rebase merge: GitHub creates a new commit dated on the merge day, while the
   date in the file was written on the branch. The date may be at most one day later than the commit.
 
-## Project Structure
+## Songbook Project Structure
 
 ```
 your-songbook/
@@ -303,6 +322,7 @@ if (results.invalidFiles.length > 0) {
 - `validateDirectory(path, options)` - Validate all files
 - `listAuthors(options)` - Get unique authors list
 - `lastmod(options)` - Update `meta.lastmod` from git history (async)
+- `check(options)` - Run all checks of a songbook, returns the result of each
 
 ## Song Markdown Format
 
@@ -345,13 +365,45 @@ Returns exit code 1 if validation fails (perfect for CI/CD).
 
 ## Development
 
-This repository includes automated tests:
+### Repository Structure
 
-```bash
-npm test  # Runs validation tests on valid and invalid fixtures
+```
+songbook-md-json-parser/
+├── index.js            # The library: everything the package exports
+├── bin/                # Commands, one file per `songbook-*` command
+│   ├── build.js            # songbook-build
+│   ├── parse-songs.js      # songbook-parse-songs
+│   ├── parse-pages.js      # songbook-parse-pages
+│   ├── parse-contents.js   # songbook-parse-contents
+│   ├── parse-index.js      # songbook-parse-index
+│   ├── validate.js         # songbook-validate
+│   ├── list-authors.js     # songbook-list-authors
+│   ├── test-authors.sh     # songbook-test-authors
+│   ├── lastmod.js          # songbook-lastmod
+│   └── check.js            # songbook-check
+├── lib/                # The code behind the commands and the library
+├── schema/             # Schema sources, the build script and the generated JSON Schemas
+├── test/               # Automated tests
+│   ├── exit-codes.js       # Exit codes of the validator
+│   ├── lastmod.js          # songbook-lastmod
+│   ├── check.js            # songbook-check
+│   └── fixtures/           # Valid and invalid songs and pages
+├── .github/workflows/   # Reusable workflows for songbooks, and the test workflow of this repo
+├── README.md
+├── SCHEMA.md
+└── ROADMAP.md          # Open questions, things to test, rollout
 ```
 
-Tests run automatically on push/PR via GitHub Actions.
+A file in `bin/` only reads the command line and calls into `lib/`. To add a command: put the logic
+in `lib/`, a thin file in `bin/`, and an entry in `bin` of `package.json`.
+
+### Tests
+
+```bash
+npm test  # Runs every script in test/
+```
+
+Tests run automatically on pull requests via GitHub Actions.
 
 ## License
 

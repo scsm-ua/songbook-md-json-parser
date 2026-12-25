@@ -7,8 +7,27 @@ name: Reusable Songbook Build
 #   pull_request               on a pull request, commits to its branch (any types, also "labeled")
 #   push                       on a push to a branch, commits to that branch
 #
+# To build on every push to a pull request, the songbook's build.yml is:
+#
+#   on:
+#     pull_request:
+#
+#   concurrency:
+#     group: build-${{ github.head_ref || github.ref }}
+#
+#   jobs:
+#     build:
+#       uses: scsm-ua/songbook-md-json-parser/.github/workflows/songbook-build.yml@main
+#       permissions:
+#         contents: write
+#
+# "pull_request:" without "types" means: opened, reopened, and every new commit.
+# The job must have no "if:" on a label name, or it is skipped on those events.
+#
 # The commit message has [skip ci], so GitHub starts no validation run for the bot commit.
-# That is why this workflow runs the same checks as songbook-validate.yml itself.
+# That is why this workflow runs the same checks as songbook-validate.yml itself (songbook-check), and then
+# reports their result on the bot commit as the check named in "report-check".
+# Without that report, a branch rule that requires the validation check would wait forever.
 
 on:
   workflow_call:
@@ -23,10 +42,17 @@ on:
         required: false
         default: true
         type: boolean
+      report-check:
+        description: 'Name of the check to report on the bot commit. It must be the name of the validation check: "<job in the songbook workflow> / test". Empty: report nothing.'
+        required: false
+        default: 'validate / test'
+        type: string
 
 # No permissions block here: the permissions of the calling job apply.
-# The caller grants contents: write to push the commit,
-# and pull-requests: write only if it starts the build by a label (to remove the label).
+# The caller grants:
+#   contents: write        to push the commit
+#   checks: write          to report the check on the bot commit
+#   pull-requests: write   only if it starts the build by a label (to remove the label)
 
 jobs:
   build:
@@ -80,27 +106,20 @@ jobs:
     - run: pnpm install
     - run: pnpm run build
 
-    - name: Run validation
-      id: test
-      run: pnpm run test
-      continue-on-error: true
-
-    - name: Test authors list
-      id: test-authors
-      if: hashFiles('authors.log') != ''
-      run: pnpm run test:authors
-      continue-on-error: true
-
-    - name: Check last modified dates
-      id: lastmod
-      if: inputs.check-lastmod
-      run: pnpm exec songbook-lastmod --check
+    # All checks are in the parser: lib/check.js, the same ones as in songbook-validate.yml.
+    # Without --built: json/ is committed below.
+    - name: Run checks
+      id: checks
+      env:
+        ARGS: ${{ !inputs.check-lastmod && '--no-lastmod' || '' }}
+      run: pnpm exec songbook-check $ARGS
       continue-on-error: true
 
     # Invalid json/ is not committed. The authors and lastmod checks do not block the commit:
     # they say nothing about whether json/ matches the markdown. They still fail the run below.
     - name: Commit build
-      if: steps.test.outcome == 'success'
+      id: commit
+      if: steps.checks.outputs.test == 'success'
       run: |
         git add -A json
         if git diff --cached --quiet; then
@@ -111,7 +130,42 @@ jobs:
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
         git commit -m "build [skip ci]"
         git push origin "HEAD:refs/heads/$BRANCH"
+        echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
         echo "Committed rebuilt json/ to $BRANCH: $(git rev-parse --short HEAD)" >> "$GITHUB_STEP_SUMMARY"
+
+    # Only when a commit was pushed. [skip ci] means no workflow runs for that commit, so the result
+    # of the checks above is reported on it here. Green only if all of them passed.
+    # json/ in that commit is the build result, so "is the build committed" holds by construction.
+    - name: Report the check on the bot commit
+      if: steps.commit.outputs.sha != '' && inputs.report-check != ''
+      uses: actions/github-script@v8
+      env:
+        SHA: ${{ steps.commit.outputs.sha }}
+        CHECK_NAME: ${{ inputs.report-check }}
+        RESULTS: ${{ steps.checks.outputs.results }}
+      with:
+        script: |
+          const results = JSON.parse(process.env.RESULTS);
+          const failed = Object.keys(results).filter(name => results[name] === 'failure');
+          const lines = Object.entries(results).map(([name, outcome]) => `- ${name}: ${outcome}`);
+          const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+          try {
+            await github.rest.checks.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              name: process.env.CHECK_NAME,
+              head_sha: process.env.SHA,
+              status: 'completed',
+              conclusion: failed.length ? 'failure' : 'success',
+              details_url: runUrl,
+              output: {
+                title: failed.length ? `Failed: ${failed.join(', ')}` : 'All checks passed',
+                summary: `Reported by the build run that made this commit: ${runUrl}\n\n${lines.join('\n')}`
+              }
+            });
+          } catch (error) {
+            core.setFailed(`The check was not reported (the caller must grant "checks: write"): ${error.message}`);
+          }
 
     # Only when a label started the run: take it off, so that it can be added again for the next build.
     # Needs pull-requests: write in the caller; without it the step only warns.
@@ -131,5 +185,5 @@ jobs:
             core.warning(`Label was not removed: ${error.message}`);
           }
 
-    - if: steps.test.outcome == 'failure' || steps.test-authors.outcome == 'failure' || steps.lastmod.outcome == 'failure'
+    - if: steps.checks.outcome == 'failure'
       run: exit 1
