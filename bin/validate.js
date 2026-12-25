@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 const fs = require('fs');
-const { validateDirectory, formatValidationResults } = require('./lib/validate');
-const { getDefaultPaths } = require('./lib/config');
+const { validateDirectory, formatValidationResults } = require('../lib/validate');
+const { getDefaultPaths } = require('../lib/config');
 const path = require('path');
 
 // Get directory from command line arguments or use default from config

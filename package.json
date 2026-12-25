@@ -4,14 +4,16 @@
   "description": "Parse markdown song files to JSON format and back to markdown",
   "main": "index.js",
   "bin": {
-    "songbook-build": "./build.js",
-    "songbook-parse-songs": "./parse-songs.js",
-    "songbook-parse-pages": "./parse-pages.js",
-    "songbook-parse-contents": "./parse-contents.js",
-    "songbook-parse-index": "./parse-index.js",
-    "songbook-validate": "./validate.js",
-    "songbook-list-authors": "./list-authors.js",
-    "songbook-test-authors": "./test-authors.sh"
+    "songbook-build": "./bin/build.js",
+    "songbook-parse-songs": "./bin/parse-songs.js",
+    "songbook-parse-pages": "./bin/parse-pages.js",
+    "songbook-parse-contents": "./bin/parse-contents.js",
+    "songbook-parse-index": "./bin/parse-index.js",
+    "songbook-validate": "./bin/validate.js",
+    "songbook-list-authors": "./bin/list-authors.js",
+    "songbook-test-authors": "./bin/test-authors.sh",
+    "songbook-lastmod": "./bin/lastmod.js",
+    "songbook-check": "./bin/check.js"
   },
   "exports": {
     ".": {
@@ -21,11 +23,11 @@
   },
   "scripts": {
     "build:schema": "node schema/build-schema.js",
-    "validate:songs": "node validate.js ./test-fixtures/valid-songs --type song",
-    "validate:songs:invalid": "node validate.js ./test-fixtures/invalid-songs --type song",
-    "validate:pages": "node validate.js ./test-fixtures/valid-pages --type page",
-    "validate:pages:invalid": "node validate.js ./test-fixtures/invalid-pages --type page",
-    "test": "node test-exit-codes.js"
+    "validate:songs": "node bin/validate.js ./test/fixtures/valid-songs --type song",
+    "validate:songs:invalid": "node bin/validate.js ./test/fixtures/invalid-songs --type song",
+    "validate:pages": "node bin/validate.js ./test/fixtures/valid-pages --type page",
+    "validate:pages:invalid": "node bin/validate.js ./test/fixtures/invalid-pages --type page",
+    "test": "node test/exit-codes.js && node test/lastmod.js && node test/check.js"
   },
   "keywords": [
     "songbook",

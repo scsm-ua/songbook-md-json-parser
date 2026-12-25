@@ -5,9 +5,11 @@ This document describes the test coverage for the song JSON schema validation.
 ## Test Structure
 
 ```
-test-fixtures/
-├── valid/          # Valid example files - test all schema features
-└── invalid/        # Invalid test cases - test error detection
+test/fixtures/
+├── valid-songs/    # Valid song files - test all schema features
+├── invalid-songs/  # Invalid song files - test error detection
+├── valid-pages/    # Valid page files
+└── invalid-pages/  # Invalid page files
 ```
 
 ## Valid Test Fixtures (11 files)
@@ -24,6 +26,7 @@ test-fixtures/
 | **meta.author** | Author in meta object | goswaminam-sudhirakhyam.json, krishna-hoite.json, test-all-meta-formats.json |
 | **meta.no-author** | Flag for songs with no author | acharya-varyam.json, test-minimal-required-only.json |
 | **meta.translation: "no"** | Mark song as untranslated | test-meta-translation-no.json, test-all-meta-formats.json |
+| **meta.lastmod** | Last content change, `YYYY-MM-DD` | test-all-meta-formats.json |
 | **meta.styles.verses.wide / align** | Verse layout options | test-all-meta-formats.json |
 | **meta.styles.verses.inline.bold** | Inline verse formatting | test-meta-inline-verse.json, test-all-meta-formats.json |
 | **title** ✅ | Required array | All files |
@@ -58,11 +61,11 @@ test-fixtures/
 
 ### Coverage Statistics
 
-- **Total Schema Features**: 19 distinct features
-- **Covered Features**: 19 (100%)
+- **Total Schema Features**: 20 distinct features
+- **Covered Features**: 20 (100%)
 - **Total Valid Test Files**: 11
 
-## Invalid Test Fixtures (7 files)
+## Invalid Test Fixtures (8 files)
 
 Tests for error detection and proper validation:
 
@@ -73,6 +76,7 @@ Tests for error detection and proper validation:
 5. **invalid-page-type.json** - Page is boolean instead of number/string/array
 6. **additional-properties.json** - Contains unexpected properties in meta
 7. **malformed-json.json** - Invalid JSON syntax
+8. **invalid-lastmod-format.json** - `meta.lastmod` is not `YYYY-MM-DD`
 
 ## Running Tests
 

@@ -8,7 +8,18 @@ on:
         required: false
         default: '24'
         type: string
+      check-lastmod:
+        description: 'Fail when meta.lastmod of a song or page is not up to date (songbook-lastmod --check)'
+        required: false
+        default: true
+        type: boolean
+      check-build:
+        description: 'Fail when the committed json/ differs from the build result'
+        required: false
+        default: true
+        type: boolean
 
+# Read-only for the repo contents. To commit the build, use songbook-build.yml.
 permissions:
   contents: read
   pull-requests: write
@@ -16,73 +27,60 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    
+
     steps:
     - uses: actions/checkout@v5
+      with:
+        # songbook-lastmod reads dates from the full git history
+        fetch-depth: 0
     - uses: actions/setup-node@v5
       with:
         node-version: ${{ inputs.node-version }}
     - uses: pnpm/action-setup@v6
       with:
         version: 11
-    
+
     - name: Get pnpm store directory
       id: pnpm-cache
       shell: bash
       run: echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
-    
+
     - uses: actions/cache@v5
       with:
         path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
         key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
         restore-keys: |
           ${{ runner.os }}-pnpm-store-
-    
+
     - run: pnpm install
     - run: pnpm run build
-    
-    - name: Run validation
-      id: test
-      run: |
-        set -o pipefail
-        pnpm run test 2>&1 | tee test-output.txt
+
+    # All checks are in the parser: lib/check.js. They all run, also when one fails.
+    # --built: the build has just rewritten json/, any difference from the commit means it was not rebuilt.
+    - name: Run checks
+      id: checks
+      env:
+        ARGS: ${{ inputs.check-build && '--built' || '' }} ${{ !inputs.check-lastmod && '--no-lastmod' || '' }}
+      run: pnpm exec songbook-check $ARGS
       continue-on-error: true
-    
-    - name: Test authors list
-      id: test-authors
-      if: hashFiles('authors.log') != ''
-      run: |
-        set -o pipefail
-        pnpm run test:authors 2>&1 | tee test-authors-output.txt
-      continue-on-error: true
-      
-    - name: Comment validation errors on PR
-      if: steps.test.outcome == 'failure' && github.event_name == 'pull_request'
+
+    - name: Comment failed checks on PR
+      if: steps.checks.outputs.failed != '' && github.event_name == 'pull_request'
       uses: actions/github-script@v8
+      env:
+        REPORT: ${{ steps.checks.outputs.report }}
       with:
         script: |
           const fs = require('fs');
-          const output = fs.readFileSync('test-output.txt', 'utf8');
-          github.rest.issues.createComment({
-            issue_number: context.issue.number,
-            owner: context.repo.owner,
-            repo: context.repo.repo,
-            body: `## ❌ Validation Failed\n\n<details><summary>Error Details</summary>\n\n\`\`\`\n${output}\n\`\`\`\n\n</details>`
-          });
-    
-    - name: Comment authors changes on PR
-      if: steps.test-authors.outcome == 'failure' && github.event_name == 'pull_request'
-      uses: actions/github-script@v8
-      with:
-        script: |
-          const fs = require('fs');
-          const output = fs.readFileSync('test-authors-output.txt', 'utf8');
-          github.rest.issues.createComment({
-            issue_number: context.issue.number,
-            owner: context.repo.owner,
-            repo: context.repo.repo,
-            body: `## ❌ Authors List Changed\n\n\`\`\`diff\n${output}\n\`\`\`\n\nUpdate the baseline: \`npm run update-authors\``
-          });
-      
-    - if: steps.test.outcome == 'failure' || steps.test-authors.outcome == 'failure'
+          const checks = JSON.parse(fs.readFileSync(process.env.REPORT, 'utf8'));
+          for (const check of checks.filter(check => check.outcome === 'failure')) {
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: check.comment
+            });
+          }
+
+    - if: steps.checks.outcome == 'failure'
       run: exit 1

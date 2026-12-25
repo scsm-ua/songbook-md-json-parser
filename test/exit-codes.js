@@ -12,32 +12,32 @@ console.log('🧪 Testing validation exit codes...\n');
 
 const tests = [
   {
-    name: 'Valid songs (test-fixtures/valid-songs)',
-    dir: './test-fixtures/valid-songs',
+    name: 'Valid songs (test/fixtures/valid-songs)',
+    dir: './test/fixtures/valid-songs',
     type: 'song',
     shouldPass: true
   },
   {
-    name: 'Invalid songs (test-fixtures/invalid-songs)',
-    dir: './test-fixtures/invalid-songs',
+    name: 'Invalid songs (test/fixtures/invalid-songs)',
+    dir: './test/fixtures/invalid-songs',
     type: 'song',
     shouldPass: false
   },
   {
-    name: 'Valid pages (test-fixtures/valid-pages)',
-    dir: './test-fixtures/valid-pages',
+    name: 'Valid pages (test/fixtures/valid-pages)',
+    dir: './test/fixtures/valid-pages',
     type: 'page',
     shouldPass: true
   },
   {
-    name: 'Invalid pages (test-fixtures/invalid-pages)',
-    dir: './test-fixtures/invalid-pages',
+    name: 'Invalid pages (test/fixtures/invalid-pages)',
+    dir: './test/fixtures/invalid-pages',
     type: 'page',
     shouldPass: false
   },
   {
     name: 'Directory without --type (should fail)',
-    dir: './test-fixtures/valid-songs',
+    dir: './test/fixtures/valid-songs',
     type: null,
     shouldPass: false
   }
@@ -51,7 +51,9 @@ for (const test of tests) {
   const typeFlag = test.type ? ` --type ${test.type}` : '';
   
   try {
-    execSync(`node validate.js ${test.dir}${typeFlag}`, { 
+    execSync(`node bin/validate.js ${test.dir}${typeFlag}`, { 
+      // the paths above are relative to the parser root
+      cwd: path.join(__dirname, '..'),
       stdio: 'pipe',
       encoding: 'utf8'
     });
